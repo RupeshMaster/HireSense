@@ -4,6 +4,7 @@ const multer = require("multer");
 const fs = require("fs");
 const pdfParse = require("pdf-parse");
 const { GoogleGenAI } = require("@google/genai");
+const crypto = require("crypto");
 const config = require("./config");
 
 const app = express();
@@ -40,12 +41,39 @@ const uploadResume = (req, res, next) => {
   });
 };
 
+// ⚡ Bolt: LRU Cache to store recent AI responses and avoid redundant Gemini calls
+const cache = new Map();
+const MAX_CACHE_SIZE = 100;
+
+// Test hook: the cache is process-wide, so the suite clears it between tests
+// and identical uploads in different test cases do not leak into each other.
+app.clearAnalyzeCache = () => cache.clear();
+
 app.post("/api/analyze", uploadResume, async (req, res) => {
   try {
     const { jobTitle, jobDesc } = req.body;
 
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ error: "Resume file missing or not uploaded." });
+    }
+
+    // ⚡ Bolt: Generate a hash of the inputs to use as a cache key
+    const hash = crypto.createHash("sha256");
+    hash.update(req.file.buffer);
+    hash.update(jobTitle || "");
+    hash.update(jobDesc || "");
+    const cacheKey = hash.digest("hex");
+
+    // ⚡ Bolt: Check cache before processing
+    if (cache.has(cacheKey)) {
+      console.log("⚡ Bolt: Cache hit! Returning cached feedback.");
+      const cachedFeedback = cache.get(cacheKey);
+
+      // Update LRU by deleting and re-inserting
+      cache.delete(cacheKey);
+      cache.set(cacheKey, cachedFeedback);
+
+      return res.json({ feedback: cachedFeedback });
     }
 
     console.log("Uploaded resume:", req.file.originalname);
@@ -95,6 +123,13 @@ Return results in Markdown format.
     });
 
     const feedback = response.text;
+
+    // ⚡ Bolt: Store the result in cache, maintaining max size
+    if (cache.size >= MAX_CACHE_SIZE) {
+      const firstKey = cache.keys().next().value;
+      cache.delete(firstKey);
+    }
+    cache.set(cacheKey, feedback);
 
     res.json({ feedback });
   } catch (error) {

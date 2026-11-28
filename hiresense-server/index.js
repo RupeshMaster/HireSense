@@ -56,9 +56,12 @@ app.post("/api/analyze", uploadResume, async (req, res) => {
     }
 
     // ⚡ Bolt: Use memory buffer instead of disk I/O to avoid latency from writing/reading files
+    // pdf-parse reads a Buffer through its underlying ArrayBuffer and ignores
+    // the byte offset, so a small upload that Node placed in its shared buffer
+    // pool is misread. A plain Uint8Array copy has its own ArrayBuffer.
     let parsed;
     try {
-      parsed = await pdfParse(req.file.buffer);
+      parsed = await pdfParse(new Uint8Array(req.file.buffer));
     } catch (parseError) {
       console.error("PDF parse error:", parseError.message);
       return res.status(400).json({ error: NOT_A_PDF_MESSAGE });

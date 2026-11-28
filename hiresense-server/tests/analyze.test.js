@@ -16,11 +16,7 @@ const app = require("../index");
 const MB = 1024 * 1024;
 
 // Builds a minimal one-page PDF in memory, so no PDF file is committed.
-// pdf-parse 1.1.1 misreads buffers small enough for Node to allocate from its
-// shared pool (under Buffer.poolSize / 2), so the document is padded with a
-// PDF comment to stay above that size.
 const buildPdf = (text) => {
-  const padding = `%${"x".repeat(Buffer.poolSize)}\n`;
   const stream = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
@@ -30,7 +26,7 @@ const buildPdf = (text) => {
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
 
-  let pdf = `%PDF-1.4\n${padding}`;
+  let pdf = "%PDF-1.4\n";
   const offsets = objects.map((object, index) => {
     const offset = pdf.length;
     pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
@@ -72,6 +68,21 @@ describe("POST /api/analyze upload validation", () => {
     expect(mockGenerateContent).toHaveBeenCalledTimes(1);
     const prompt = mockGenerateContent.mock.calls[0][0].contents[0].parts[0].text;
     expect(prompt).toContain("Jane Doe - React developer");
+  });
+
+  test("parses PDFs small enough to come from Node's shared buffer pool", async () => {
+    const names = ["Jane Doe", "John Smith", "Priya Patel"];
+
+    for (const name of names) {
+      const pdf = buildPdf(`${name} - React developer`);
+      expect(pdf.length).toBeLessThan(Buffer.poolSize / 2);
+
+      const res = await analyze(pdf);
+
+      expect(res.status).toBe(200);
+      const prompt = mockGenerateContent.mock.lastCall[0].contents[0].parts[0].text;
+      expect(prompt).toContain(`${name} - React developer`);
+    }
   });
 
   test("rejects a non-PDF file renamed to .pdf with 400", async () => {

@@ -21,6 +21,14 @@ const formatFileSize = (bytes) =>
     ? `${Math.max(1, Math.round(bytes / 1024))} KB`
     : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
+const pdfFileName = (jobTitle) => {
+  const slug = jobTitle
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug ? `hiresense-feedback-${slug}.pdf` : "hiresense-feedback.pdf";
+};
+
 export default function App() {
   const [jobTitle, setJobTitle] = useState("");
   const [jobDesc, setJobDesc] = useState("");
@@ -32,6 +40,10 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
   const copyTimerRef = useRef(null);
+  const [feedbackJobTitle, setFeedbackJobTitle] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
+  const feedbackCardRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -69,6 +81,7 @@ export default function App() {
     setFeedback("");
     setCopied(false);
     setCopyError("");
+    setDownloadError("");
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
 
     const formData = new FormData();
@@ -79,6 +92,7 @@ export default function App() {
     try {
       const { data } = await axios.post(`${API_URL}/api/analyze`, formData);
       setFeedback(data.feedback);
+      setFeedbackJobTitle(jobTitle);
     } catch (err) {
       setError(
         err.response?.data?.error || "Something went wrong. Please try again."
@@ -102,6 +116,27 @@ export default function App() {
     } catch {
       setCopied(false);
       setCopyError("Failed to copy feedback to clipboard. Please copy it manually.");
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!feedbackCardRef.current) return;
+    setDownloadError("");
+    setDownloading(true);
+    try {
+      // Loaded on demand: html2pdf.js is large and only this button needs it.
+      const { default: html2pdf } = await import("html2pdf.js");
+      // The PDF is made from a copy, so print-only styles never show on screen.
+      const printable = feedbackCardRef.current.cloneNode(true);
+      printable.classList.add("pdf-export");
+      await html2pdf()
+        .set({ margin: 10, filename: pdfFileName(feedbackJobTitle) })
+        .from(printable)
+        .save();
+    } catch {
+      setDownloadError("Failed to create the PDF. Please try again.");
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -192,24 +227,52 @@ export default function App() {
         )}
 
         {feedback && (
-          <div className="mt-5 p-4 feedback-card react-markdown">
-            <div className="d-flex justify-content-between align-items-center gap-2 mb-3">
+          <div
+            className="mt-5 p-4 feedback-card react-markdown"
+            ref={feedbackCardRef}
+          >
+            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
               <h5 className="text-success fw-bold mb-0">
                 💡 Smart Resume Feedback
               </h5>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-success"
-                onClick={handleCopyFeedback}
-                disabled={!feedback}
-              >
-                <i className={`bi ${copied ? "bi-check2" : "bi-clipboard"} me-1`} />
-                {copied ? "Copied!" : "Copy feedback"}
-              </button>
+              {/* data-html2canvas-ignore keeps the buttons out of the PDF. */}
+              <div className="d-flex gap-2" data-html2canvas-ignore="true">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-success"
+                  onClick={handleCopyFeedback}
+                  disabled={!feedback}
+                >
+                  <i className={`bi ${copied ? "bi-check2" : "bi-clipboard"} me-1`} />
+                  {copied ? "Copied!" : "Copy feedback"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-success"
+                  onClick={handleDownloadPdf}
+                  disabled={loading || downloading}
+                >
+                  <i className="bi bi-download me-1" />
+                  {downloading ? "Preparing PDF..." : "Download PDF"}
+                </button>
+              </div>
             </div>
             {copyError && (
-              <div className="alert alert-danger py-2 px-3 small mb-3" role="alert">
+              <div
+                className="alert alert-danger py-2 px-3 small mb-3"
+                role="alert"
+                data-html2canvas-ignore="true"
+              >
                 {copyError}
+              </div>
+            )}
+            {downloadError && (
+              <div
+                className="alert alert-danger py-2 px-3 small mb-3"
+                role="alert"
+                data-html2canvas-ignore="true"
+              >
+                {downloadError}
               </div>
             )}
             <ReactMarkdown>{feedback}</ReactMarkdown>

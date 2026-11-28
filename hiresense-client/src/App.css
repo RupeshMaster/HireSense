@@ -58,6 +58,11 @@
   transition: all 0.3s ease-in-out;
 }
 
+/* html2canvas draws box shadows as solid bands, so the PDF copy has none. */
+.feedback-card.pdf-export {
+  box-shadow: none;
+}
+
 .limited-height {
   max-height: 300px;
   overflow-y: hidden;

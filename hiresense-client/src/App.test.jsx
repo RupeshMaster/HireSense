@@ -7,6 +7,15 @@ import App from "./App.jsx";
 
 vi.mock("axios");
 
+// html2pdf.js draws to a canvas, which jsdom does not implement, so the
+// library is replaced by a chainable stub: html2pdf().set().from().save().
+const pdfWorker = vi.hoisted(() => ({
+  set: vi.fn(),
+  from: vi.fn(),
+  save: vi.fn(),
+}));
+vi.mock("html2pdf.js", () => ({ default: () => pdfWorker }));
+
 const resumeFile = () =>
   new File(["%PDF-1.4 fake resume"], "resume.pdf", { type: "application/pdf" });
 
@@ -35,6 +44,9 @@ const fillForm = async (user, { title = "React Developer", desc, file = resumeFi
 
 beforeEach(() => {
   vi.spyOn(window, "alert").mockImplementation(() => {});
+  pdfWorker.set.mockReturnValue(pdfWorker);
+  pdfWorker.from.mockReturnValue(pdfWorker);
+  pdfWorker.save.mockResolvedValue();
 });
 
 afterEach(() => {
@@ -395,5 +407,99 @@ describe("copy feedback", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /failed to copy feedback/i
     );
+  });
+});
+
+describe("download feedback as PDF", () => {
+  const showFeedback = async (user, title = "React Developer") => {
+    axios.post.mockResolvedValue({ data: { feedback: "## Feedback\n\n- Point" } });
+    render(<App />);
+    await fillForm(user, { title });
+    await user.click(submitButton());
+    return screen.findByRole("button", { name: /download pdf/i });
+  };
+
+  test("is hidden until there is feedback", () => {
+    render(<App />);
+
+    expect(screen.queryByRole("button", { name: /download pdf/i })).not.toBeInTheDocument();
+  });
+
+  test("creates a PDF of the feedback card named after the job title", async () => {
+    const user = userEvent.setup();
+    const downloadButton = await showFeedback(user, "Senior React/Node Developer (Remote)");
+
+    await user.click(downloadButton);
+
+    await waitFor(() => expect(pdfWorker.save).toHaveBeenCalledTimes(1));
+    expect(pdfWorker.set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filename: "hiresense-feedback-senior-react-node-developer-remote.pdf",
+      })
+    );
+    const source = pdfWorker.from.mock.calls[0][0];
+    expect(source).toHaveClass("feedback-card", "pdf-export");
+    expect(source).toHaveTextContent("Point");
+    expect(document.querySelector(".feedback-card")).not.toHaveClass("pdf-export");
+  });
+
+  test("keeps the file name of the analysed job when the title is edited afterwards", async () => {
+    const user = userEvent.setup();
+    const downloadButton = await showFeedback(user, "React Developer");
+    await user.clear(titleInput());
+    await user.type(titleInput(), "Something else");
+
+    await user.click(downloadButton);
+
+    await waitFor(() => expect(pdfWorker.save).toHaveBeenCalled());
+    expect(pdfWorker.set).toHaveBeenCalledWith(
+      expect.objectContaining({ filename: "hiresense-feedback-react-developer.pdf" })
+    );
+  });
+
+  test("falls back to a plain file name when the title has no Latin letters or digits", async () => {
+    const user = userEvent.setup();
+    const downloadButton = await showFeedback(user, "开发者");
+
+    await user.click(downloadButton);
+
+    await waitFor(() => expect(pdfWorker.save).toHaveBeenCalled());
+    expect(pdfWorker.set).toHaveBeenCalledWith(
+      expect.objectContaining({ filename: "hiresense-feedback.pdf" })
+    );
+  });
+
+  test("is disabled while the PDF is being created", async () => {
+    const saving = deferred();
+    pdfWorker.save.mockReturnValue(saving.promise);
+    const user = userEvent.setup();
+    const downloadButton = await showFeedback(user);
+
+    await user.click(downloadButton);
+
+    const busyButton = await screen.findByRole("button", { name: /preparing pdf/i });
+    expect(busyButton).toBeDisabled();
+
+    saving.resolve();
+
+    expect(await screen.findByRole("button", { name: /download pdf/i })).toBeEnabled();
+  });
+
+  test("shows an error when the PDF cannot be created", async () => {
+    pdfWorker.save.mockRejectedValue(new Error("canvas failed"));
+    const user = userEvent.setup();
+    const downloadButton = await showFeedback(user);
+
+    await user.click(downloadButton);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/failed to create the pdf/i);
+    expect(screen.getByRole("button", { name: /download pdf/i })).toBeEnabled();
+  });
+
+  test("leaves the buttons out of the PDF", async () => {
+    const user = userEvent.setup();
+    const downloadButton = await showFeedback(user);
+
+    expect(downloadButton.closest("[data-html2canvas-ignore]")).not.toBeNull();
   });
 });

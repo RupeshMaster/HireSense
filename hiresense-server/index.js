@@ -1,6 +1,7 @@
 const express = require("express");
 const cors = require("cors");
 const multer = require("multer");
+const { rateLimit } = require("express-rate-limit");
 const fs = require("fs");
 const pdfParse = require("pdf-parse");
 const { GoogleGenAI } = require("@google/genai");
@@ -64,7 +65,41 @@ const uploadResume = (req, res, next) => {
   });
 };
 
-app.post("/api/analyze", uploadResume, async (req, res) => {
+const analyzeLimiter = rateLimit({
+  windowMs: config.rateLimitWindowMs,
+  limit: config.rateLimitMax,
+  standardHeaders: true,
+  legacyHeaders: false,
+  // The library adds the Retry-After header to every 429 itself.
+  message: {
+    error: "Too many analysis requests. Please wait before trying again.",
+  },
+});
+
+class AnalysisTimeoutError extends Error {}
+
+// Races the Gemini call against a deadline, so a request that never settles
+// still gets an answer; the abort signal cancels the underlying HTTP call.
+const generateWithTimeout = (request, timeoutMs) => {
+  const controller = new AbortController();
+  let timer;
+  const deadline = new Promise((resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new AnalysisTimeoutError());
+    }, timeoutMs);
+  });
+  const generation = ai.models.generateContent({
+    ...request,
+    config: { ...request.config, abortSignal: controller.signal },
+  });
+  return Promise.race([generation, deadline]).finally(() =>
+    clearTimeout(timer)
+  );
+};
+
+// The limiter runs first so a rejected request never has its upload buffered.
+app.post("/api/analyze", analyzeLimiter, uploadResume, async (req, res) => {
   try {
     // Express 5 leaves req.body undefined when the request has no parsed body.
     const { jobTitle, jobDesc } = req.body || {};
@@ -114,20 +149,29 @@ Return results in Markdown format.
 `;
 
 
-    const response = await ai.models.generateContent({
-      model: config.geminiModel,
-      contents: [
-        {
-          role: "user",
-          parts: [{ text: prompt }],
-        },
-      ],
-    });
+    const response = await generateWithTimeout(
+      {
+        model: config.geminiModel,
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: prompt }],
+          },
+        ],
+      },
+      config.analyzeTimeoutMs
+    );
 
     const feedback = response.text;
 
     res.json({ feedback });
   } catch (error) {
+    if (error instanceof AnalysisTimeoutError) {
+      console.error("🔥 Gemini Error: analysis timed out");
+      return res
+        .status(504)
+        .json({ error: "The analysis took too long. Please try again." });
+    }
     console.error("🔥 Gemini Error:", error.message);
     res.status(500).json({ error: "AI processing failed." });
   }

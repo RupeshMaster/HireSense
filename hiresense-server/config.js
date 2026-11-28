@@ -20,5 +20,9 @@ module.exports = {
     15 * 60 * 1000
   ),
   rateLimitMax: parsePositiveInteger(process.env.RATE_LIMIT_MAX, 10),
+  analyzeTimeoutMs: parsePositiveInteger(
+    process.env.ANALYZE_TIMEOUT_MS,
+    60 * 1000
+  ),
   allowedOrigins,
 };

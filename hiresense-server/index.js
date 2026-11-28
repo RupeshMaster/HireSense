@@ -23,6 +23,26 @@ const NOT_A_PDF_MESSAGE =
 const isPdf = (buffer) =>
   buffer.subarray(0, PDF_MAGIC.length).equals(PDF_MAGIC);
 
+const JOB_TITLE_MAX_LENGTH = 200;
+const JOB_DESC_MAX_LENGTH = 20000;
+
+const validateJobFields = ({ jobTitle, jobDesc }) => {
+  const title = typeof jobTitle === "string" ? jobTitle.trim() : "";
+  if (!title) {
+    return "jobTitle is required.";
+  }
+  if (title.length > JOB_TITLE_MAX_LENGTH) {
+    return `jobTitle must be at most ${JOB_TITLE_MAX_LENGTH} characters.`;
+  }
+  if (jobDesc !== undefined && typeof jobDesc !== "string") {
+    return "jobDesc must be a single text value.";
+  }
+  if (jobDesc && jobDesc.length > JOB_DESC_MAX_LENGTH) {
+    return `jobDesc must be at most ${JOB_DESC_MAX_LENGTH} characters.`;
+  }
+  return null;
+};
+
 // Multer reports upload problems through its callback; without this wrapper
 // they reach Express's default handler and become a 500 with a stack trace.
 const uploadResume = (req, res, next) => {
@@ -34,6 +54,10 @@ const uploadResume = (req, res, next) => {
         error: `Resume file is too large. The maximum size is ${config.maxUploadMb} MB.`,
       });
     }
+    // Multer stops reading a text field at 1 MB, far above either field's limit.
+    if (err.code === "LIMIT_FIELD_VALUE") {
+      return res.status(400).json({ error: `${err.field} is too long.` });
+    }
     return res.status(400).json({
       error: 'Invalid upload. Send a single PDF in the "resume" field.',
     });
@@ -42,7 +66,13 @@ const uploadResume = (req, res, next) => {
 
 app.post("/api/analyze", uploadResume, async (req, res) => {
   try {
-    const { jobTitle, jobDesc } = req.body;
+    // Express 5 leaves req.body undefined when the request has no parsed body.
+    const { jobTitle, jobDesc } = req.body || {};
+
+    const fieldError = validateJobFields({ jobTitle, jobDesc });
+    if (fieldError) {
+      return res.status(400).json({ error: fieldError });
+    }
 
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ error: "Resume file missing or not uploaded." });
@@ -75,7 +105,7 @@ You're an expert tech recruiter. Give the following:
 2. A detailed, bullet-pointed resume feedback
 3. Suggestions to better match this:
 
-Job Title: "${jobTitle}"
+Job Title: "${jobTitle.trim()}"
 Job Description: ${jobDesc || "N/A"}
 Resume Content:
 ${resumeText}

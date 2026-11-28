@@ -144,3 +144,100 @@ describe("POST /api/analyze upload validation", () => {
     expect(mockGenerateContent).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/analyze job field validation", () => {
+  const analyzeWith = (fields) => {
+    const req = request(app).post("/api/analyze");
+    Object.entries(fields).forEach(([name, value]) => req.field(name, value));
+    return req.attach("resume", buildPdf("Jane Doe - React developer"), {
+      filename: "resume.pdf",
+      contentType: "application/pdf",
+    });
+  };
+
+  test("rejects a missing jobTitle with 400", async () => {
+    const res = await analyzeWith({ jobDesc: "Build React apps" });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/jobTitle is required/);
+    expect(mockGenerateContent).not.toHaveBeenCalled();
+  });
+
+  test("rejects a jobTitle that is only whitespace with 400", async () => {
+    const res = await analyzeWith({ jobTitle: "   " });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/jobTitle is required/);
+    expect(mockGenerateContent).not.toHaveBeenCalled();
+  });
+
+  test("rejects a jobTitle over 200 characters with 400", async () => {
+    const res = await analyzeWith({ jobTitle: "a".repeat(201) });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/jobTitle must be at most 200 characters/);
+    expect(mockGenerateContent).not.toHaveBeenCalled();
+  });
+
+  test("rejects a jobDesc over 20,000 characters with 400", async () => {
+    const res = await analyzeWith({
+      jobTitle: "React Developer",
+      jobDesc: "a".repeat(20001),
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/jobDesc must be at most 20000 characters/);
+    expect(mockGenerateContent).not.toHaveBeenCalled();
+  });
+
+  test("rejects a jobDesc too large for the upload parser with 400 naming the field", async () => {
+    const res = await analyzeWith({
+      jobTitle: "React Developer",
+      jobDesc: "a".repeat(2 * MB),
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("jobDesc is too long.");
+    expect(mockGenerateContent).not.toHaveBeenCalled();
+  });
+
+  test("rejects a request without a body with 400", async () => {
+    const res = await request(app).post("/api/analyze");
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/jobTitle is required/);
+  });
+
+  test("validates the job fields before reading the file", async () => {
+    const res = await request(app)
+      .post("/api/analyze")
+      .field("jobTitle", "")
+      .attach("resume", Buffer.from("not a pdf"), {
+        filename: "resume.pdf",
+        contentType: "application/pdf",
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/jobTitle is required/);
+  });
+
+  test("accepts the longest allowed values and trims the title", async () => {
+    const res = await analyzeWith({
+      jobTitle: `  ${"a".repeat(200)}  `,
+      jobDesc: "b".repeat(20000),
+    });
+
+    expect(res.status).toBe(200);
+    const prompt = mockGenerateContent.mock.lastCall[0].contents[0].parts[0].text;
+    expect(prompt).toContain(`Job Title: "${"a".repeat(200)}"`);
+    expect(prompt).toContain("b".repeat(20000));
+  });
+
+  test("still treats jobDesc as optional", async () => {
+    const res = await analyzeWith({ jobTitle: "React Developer" });
+
+    expect(res.status).toBe(200);
+    const prompt = mockGenerateContent.mock.lastCall[0].contents[0].parts[0].text;
+    expect(prompt).toContain("Job Description: N/A");
+  });
+});

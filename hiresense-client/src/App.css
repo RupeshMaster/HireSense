@@ -1,11 +1,18 @@
 .gradient-bg {
   background: linear-gradient(135deg, #e0f7fa 0%, #f0f4ff 100%);
 }
+/* index.css makes <body> a flex container, which shrinks #root to its
+   content; without this the page background only covers the form. */
+#root {
+  width: 100%;
+}
+
 .main{
   display: flex;
   justify-content: center;
   /* margin-right:1000px; */
   width : 100%; 
+  min-height: 100vh;
 }
 
 .glass-card {

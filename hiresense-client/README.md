@@ -6,7 +6,7 @@ See the [root README](../README.md) for what the project does and [ARCHITECTURE.
 
 ## Run it
 
-You need Node 18+ and the server running (see `../hiresense-server`).
+You need Node 22+ and the server running (see `../hiresense-server`).
 
 ```bash
 npm install

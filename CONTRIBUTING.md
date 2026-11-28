@@ -3,7 +3,7 @@
 ## Before you start
 
 1. **Read `ARCHITECTURE.md`.** It explains what HireSense does, how the code fits
-   together, and the gotchas (hardcoded API URL, no tests yet, no licence yet).
+   together, and the gotchas.
 2. **Pick one open issue from the [issue tracker](https://github.com/khizzcr7/HireSense/issues).** One issue = one pull request. Do not bundle unrelated changes into a single PR. Issues labelled `good first issue` are the best place to start.
 3. **Check the issue is free.** Comment on the issue (or ask the maintainer) before
    starting, so two people do not build the same thing.
@@ -20,8 +20,8 @@ cd HireSense
 # Server
 cd hiresense-server
 npm install
-# create .env with: GEMINI_API_KEY=your-key-here
-node index.js          # http://localhost:5000
+cp .env.example .env   # then set GEMINI_API_KEY
+npm start              # http://localhost:5000
 
 # Client (second terminal)
 cd ../hiresense-client
@@ -29,9 +29,9 @@ npm install            # or `npm ci`
 npm run dev            # http://localhost:5173
 ```
 
-- Node 18+ is required (developed and verified on Node 24).
-- The client talks to `http://localhost:5000` by default. If issue 9 has landed, set
-  `VITE_API_URL` in `hiresense-client/.env` to point elsewhere.
+- Node 22+ is required (developed and verified on Node 24).
+- The client talks to `http://localhost:5000` by default. Set `VITE_API_URL` in
+  `hiresense-client/.env` to point elsewhere.
 
 ## Branch and PR process
 
@@ -71,11 +71,11 @@ npm run dev            # http://localhost:5173
 - **New behaviour ships with tests.** A bug fix includes a test that fails before
   the fix and passes after. A feature includes tests for its happy path and its
   main error paths.
-- **Server:** Vitest (or Jest) + Supertest, with `@google/genai` mocked — no test
-  may call the real Gemini API or need a key. (Test harness lands with issue 7;
-  until then, add focused supertest cases alongside your change and note it.)
-- **Client:** Vitest + React Testing Library, with Axios mocked — no test may hit a
-  real server. (Harness lands with issue 14; same note applies.)
+- **Server:** Jest + Supertest in `hiresense-server/tests/`, with `@google/genai`
+  mocked — no test may call the real Gemini API or need a key.
+- **Client:** Vitest + React Testing Library in `hiresense-client/src/App.test.jsx`,
+  with Axios mocked — no test may hit a real server.
+- CI runs both suites, the client lint and the client build on every pull request.
 - Run the full suite before opening a PR: `npm test` in the package you changed.
 - If a test cannot run without a real API key, it does not belong in the suite —
   use mocks. Manual end-to-end checks (real key, real PDF) are welcome as extra

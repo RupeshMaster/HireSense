@@ -1,155 +1,163 @@
 # HireSense — Architecture
 
 > Written for a capable friend developer who has never seen this codebase.
-> Scope: the repo as cloned 10 Nov 2026 (`main`, last commit 25 Sep 2026, merge of PR #2).
-> Everything below was verified against the actual code, the build, and the running server.
+> Scope: `main` after the first contributor backlog landed (server validation, health
+> check, rate limit, structured output, both test suites, the client features).
+> Everything below was checked against the code, the test suites and a running server.
 
 ## What HireSense is
 
 HireSense is a small AI recruitment helper. A user uploads a resume (PDF), types a job
 title and optionally pastes a job description, and gets back AI-generated feedback on how
-well the resume matches the role: an executive summary, detailed feedback, and suggestions.
+well the resume matches the role: a match score out of 100, an executive summary,
+detailed feedback, and suggestions. The feedback can be copied or downloaded as a PDF.
 That is the whole product. There is no login, no database, no history — one form, one
 analysis, one result.
-
-The pitch ("candidate-job match + rating") is only half built: the AI returns a single
-Markdown blob of prose. There is **no numeric match score anywhere** in the code, even
-though the concept promises one. That is the biggest product gap (see backlog issue 4).
 
 ## Repo map
 
 ```
 HireSense/
-├── hiresense-client/     React 19 + Vite 7 frontend (port 5173)
+├── .github/workflows/ci.yml   Lint, tests and build on every push and pull request
+├── hiresense-client/          React 19 + Vite 7 frontend (port 5173)
 │   ├── src/
-│   │   ├── App.jsx       The entire UI — one 124-line component
-│   │   ├── main.jsx      React entry (StrictMode)
-│   │   ├── App.css       Custom styles (glass card, gradient, animations)
-│   │   └── index.css     Vite boilerplate CSS (Tailwind directives COMMENTED OUT)
+│   │   ├── App.jsx            The entire UI — one component
+│   │   ├── App.test.jsx       Vitest + React Testing Library suite
+│   │   ├── setupTests.js      jest-dom matchers, cleanup after each test
+│   │   ├── main.jsx           React entry (StrictMode)
+│   │   ├── App.css            Custom styles (glass card, gradient, dark theme)
+│   │   └── index.css          Vite boilerplate CSS (Tailwind directives COMMENTED OUT)
+│   ├── public/favicon.svg
 │   ├── index.html
-│   ├── vite.config.js    Dev server on :5173
-│   ├── tailwind.config.js  DEAD — Tailwind is not wired up (see Gotchas)
-│   └── package.json      No test script, no test runner
-└── hiresense-server/     Node + Express 5 backend (port 5000)
-    ├── index.js          The entire backend — one 83-line file, 2 endpoints
-    ├── package.json      No test script (the default `test` exits 1 by design)
-    ├── node_modules/     COMMITTED to git — should not be there (see Gotchas)
-    └── uploads/          Two copies of Khizar's own CV PDF, committed — should not be there
+│   ├── .env.example           VITE_API_URL
+│   ├── vite.config.js         Dev server on :5173, Vitest config
+│   ├── tailwind.config.js     DEAD — Tailwind is not wired up (see Gotchas)
+│   └── package.json           dev, build, lint, test, preview
+├── hiresense-server/          Node + Express 5 backend (port 5000)
+│   ├── index.js               Routes, upload handling, prompt, Gemini call
+│   ├── analysis.js            Parses and validates the model's JSON reply
+│   ├── config.js              Every setting, read from the environment
+│   ├── .env.example           All settings with their defaults
+│   ├── tests/                 Jest + Supertest suite (Gemini mocked)
+│   └── package.json           start, dev, test
+└── skills/hiresense/          The same feature packaged as an agent skill
 ```
-
-The repo has a root README and an MIT LICENSE file. The client README is the untouched Vite boilerplate. `package.json` in the server says `"license": "ISC"`, but the repo licence is MIT — see `LICENSE`.
 
 ## Stack
 
 | Layer | Tech | Notes |
 |---|---|---|
 | Frontend | React 19, Vite 7, Axios | Single-page, no routing, no state library |
-| Styling | Bootstrap 5 + react-bootstrap (installed, unused) + custom CSS | Tailwind 4 installed but **not active** |
-| Markdown | react-markdown 10 | Renders the AI's Markdown reply |
-| PDF export | html2pdf.js 0.10 | Installed but **never imported** — a feature waiting to happen |
-| Backend | Node 24, Express 5, Multer, pdf-parse | Single file, no router/modules |
-| AI | Google Gemini 2.5 Flash via `@google/genai` | Key from `GEMINI_API_KEY` in server `.env` |
-| Tests | None anywhere | No runner, no test files, server `npm test` fails by design |
-| Lint | ESLint 9 (client only) | Currently **2 errors** (see Gotchas) |
+| Styling | Bootstrap 5.3 + custom CSS | Light and dark theme via `data-bs-theme`. `react-bootstrap` and Tailwind 4 are installed but **not used** |
+| Markdown | react-markdown 10 | Renders the feedback |
+| PDF export | html2pdf.js 0.14 | Imported on demand when "Download PDF" is clicked |
+| Backend | Node 24, Express 5, Multer, pdf-parse, express-rate-limit | `index.js` plus two small modules |
+| AI | Google Gemini 2.5 Flash via `@google/genai` | Key from `GEMINI_API_KEY` in server `.env`; model from `GEMINI_MODEL` |
+| Tests | Jest + Supertest (server), Vitest + React Testing Library (client) | No test calls Gemini or needs a key |
+| Lint | ESLint 9 (client only) | Must pass with zero errors |
+| CI | GitHub Actions | Server tests; client lint, tests and build |
 
 ## How it works end-to-end
 
 1. **User fills the form** (`hiresense-client/src/App.jsx`).
-   Job Title is required, Job Description optional, resume must be a PDF
-   (`accept=".pdf"` — client-side only, the server does not check).
-2. **Submit** builds a `FormData` (`resume`, `jobTitle`, `jobDesc`) and POSTs it with
-   Axios to `http://localhost:5000/api/analyze` — the URL is **hardcoded** (App.jsx:29).
-3. **Server receives the upload** (`hiresense-server/index.js`, `POST /api/analyze`).
-   Multer uses `memoryStorage()`, so the file lives only in `req.file.buffer` — this was
-   PR #2, the one merged improvement. Uploads over `MAX_UPLOAD_MB` (default 5 MB)
-   and files that do not start with the `%PDF-` magic bytes are rejected with a
-   specific `400` before any parsing.
-4. **PDF text extraction**: `pdf-parse` reads `req.file.buffer` into plain text.
-   A file that has the PDF header but cannot be parsed also gets a `400`, not a
-   generic 500.
-5. **Prompt building**: the resume text, job title and job description are interpolated
+   Job Title is required, Job Description optional. The resume must be a PDF of at most
+   5 MB; the client checks the type and size on file select and shows an inline error
+   for anything else. The server repeats every check and stays authoritative.
+2. **Submit** clears the previous result, builds a `FormData` (`resume`, `jobTitle`,
+   `jobDesc`) and POSTs it with Axios to `${VITE_API_URL}/api/analyze`
+   (default `http://localhost:5000`).
+3. **Rate limit**: `express-rate-limit` allows 10 requests per 15 minutes per IP on
+   `/api/analyze` only. Extra requests get `429` with `Retry-After`, before the upload
+   is read.
+4. **Upload**: Multer uses `memoryStorage()`, so the file lives only in
+   `req.file.buffer`. Uploads over `MAX_UPLOAD_MB` and files sent under a field other
+   than `resume` get a JSON `400`.
+5. **Validation**, in this order, each with its own `400` message: `jobTitle` (required,
+   at most 200 characters), `jobDesc` (optional, at most 20,000), a file is present, the
+   file starts with the `%PDF-` magic bytes.
+6. **PDF text extraction**: `pdf-parse` turns the buffer into plain text. A file that
+   cannot be parsed, or a PDF with no text in it (a scan), gets a `400`.
+7. **Prompt building**: the resume text, job title and job description are interpolated
    into a prompt asking Gemini for (a) a 3-bullet executive summary, (b) detailed
-   bullet-point feedback, (c) suggestions — returned as Markdown.
-6. **Gemini call**: `ai.models.generateContent({ model: "gemini-2.5-flash", ... })`.
-   The API key comes from `GEMINI_API_KEY` in `hiresense-server/.env` (loaded by
-   `dotenv`). There is no check at startup that the key exists.
-7. **Response**: `{ feedback: "<markdown string>" }`. The client renders it with
-   `<ReactMarkdown>` inside a feedback card. There is no score, no sections as data,
-   no persistence — refresh and the result is gone.
-8. **Second endpoint**: `GET /api/test` sends "Say hi!" to Gemini and returns the reply.
-   It is a manual smoke test, not a health check (it costs a real Gemini call).
+   bullet-point feedback, (c) suggestions and (d) a score from 0 to 100 — returned as
+   one JSON object.
+8. **Gemini call**: `ai.models.generateContent(...)`, raced against
+   `ANALYZE_TIMEOUT_MS` (default 60 s). Past the deadline the call is aborted and the
+   client gets `504`. Any other failure is a `500`.
+9. **Response**: `analysis.js` parses and validates the reply and returns
+   `{ feedback, score, sections }`. `feedback` is always Markdown. If the model's reply
+   is not the expected JSON, `score` is `null`, `sections` is empty and `feedback` holds
+   the model's prose — a good analysis is never failed because of its format.
+10. **Result**: the client shows the score as a gauge (when there is one) and renders
+    `feedback` with `<ReactMarkdown>`. Nothing is saved — refresh and the result is gone.
+
+Other endpoints: `GET /api/health` returns `{ "status": "ok" }` and never calls Gemini.
+`GET /api/test` sends "Say hi!" to Gemini and returns the reply; it is a manual smoke
+test that costs a real Gemini call.
 
 ## Key files
 
 | File | What it does | Worth knowing |
 |---|---|---|
-| `hiresense-server/index.js` (83 lines) | All backend logic | Two routes, one prompt, generic 500s. Read this file first — it is the whole backend. |
-| `hiresense-client/src/App.jsx` (124 lines) | All UI logic | One component: form state, submit, feedback display. |
-| `hiresense-client/src/App.css` | All custom styling | `.glass-card`, `.gradient-bg`, `.fade-in`, `.shimmer`, `.glow-on-hover`, `.feedback-card`. |
-| `hiresense-client/src/main.jsx` | Entry | `StrictMode` + `index.css` + `App`. |
-| `hiresense-client/vite.config.js` | Dev server | Port 5173, React plugin. No proxy — the client calls the server by absolute localhost URL. |
+| `hiresense-server/index.js` | Routes and the request pipeline | Read this file first. The order of the middleware on `/api/analyze` matters: limiter, upload, validation. |
+| `hiresense-server/analysis.js` | Model reply → API response | Pure functions; all the fallback rules live here. |
+| `hiresense-server/config.js` | Settings | Invalid numbers fall back to the default. |
+| `hiresense-server/tests/helpers/pdf.js` | Builds a small PDF in memory | Tests never need a committed PDF. |
+| `hiresense-client/src/App.jsx` | All UI logic | One component: form state, validation, submit, score, feedback, copy, PDF export, theme. |
+| `hiresense-client/src/App.css` | All custom styling | `.glass-card`, `.gradient-bg`, `.score-card`, `.feedback-card`, and their dark variants. |
+| `hiresense-client/vite.config.js` | Dev server and Vitest | Port 5173, React plugin. No proxy — the client calls the server by absolute URL. |
 | `.jules/bolt.md` | Agent notes | One learning note about the memoryStorage change (PR #2). |
 
 ## How to run it locally
 
-Prerequisites: Node 18+ (tested on Node 24), npm, a Google Gemini API key.
+Prerequisites: Node 22+ (developed on Node 24), npm, a Google Gemini API key.
 
 ```bash
 # 1. Server
 cd hiresense-server
-npm install            # node_modules is committed in git, but install anyway to be safe
-cp .env.example .env   # NOTE: no .env.example exists yet — create .env with:
-# GEMINI_API_KEY=your-key-here
-node index.js          # listens on http://localhost:5000
+npm install
+cp .env.example .env   # then set GEMINI_API_KEY
+npm start              # http://localhost:5000 (npm run dev restarts on changes)
+npm test               # Jest + Supertest, no key needed
 
 # 2. Client (second terminal)
 cd hiresense-client
-npm install            # or `npm ci` — a lockfile exists
+npm install            # or `npm ci`
 npm run dev            # http://localhost:5173
-npm run build          # production build (verified: builds in ~3s)
-npm run lint           # currently 2 errors — see Gotchas
+npm test               # Vitest + React Testing Library
+npm run lint
+npm run build
 ```
 
-Full end-to-end analysis needs a real `GEMINI_API_KEY`. Without it the server still
-starts and the validation paths work (missing file → 400), but any Gemini call fails.
-The validation paths were smoke-tested live on 10 Nov 2026; the full AI round-trip was
-not, because no key was available.
+The server refuses to start without `GEMINI_API_KEY` and says so. A full analysis needs
+a real key; everything up to the Gemini call can be exercised without one through the
+test suites.
 
 ## Gotchas — read before you touch anything
 
-1. **Licence.** The repo is licensed under MIT — see `LICENSE` (added 10 Nov 2026).
-2. **Stale bot PRs — closed.** The repo once had 44 open PRs, all by khizzcr7, all titled "⚡ Bolt: …" — an automation that opened duplicate after duplicate (26× "add LRU cache", 14× "lazy-load / code-split react-markdown", 2× memoize, 1 generic). Only PR #2 was ever merged. All 44 were closed on 10 Nov 2026 when the repo was opened to contributors. If new Bolt duplicates appear, ignore them — they are not real work.
-3. **Committed `node_modules` + `uploads/`.** `hiresense-server/node_modules/` is in git
-   (the server `.gitignore` only ignores `.env`), which is why the repo is 9.7 MB.
-   `uploads/` holds two identical copies of Khizar's own CV PDF. Both should be removed
-   from git and gitignored. Do not touch this without Khizar's say-so — it rewrites
-   tracked files.
-4. **Hardcoded API URL.** The client calls `http://localhost:5000` directly. There is
-   no `VITE_API_URL` or equivalent. The app cannot talk to a deployed server.
-5. **Partial validation.** The server checks the upload (size limit, PDF magic bytes,
-   field name) and answers `400` with a clear message, but there is still no
-   `jobTitle` / `jobDesc` check.
-6. **Dead dependencies and dead config.** `html2pdf.js` and `react-bootstrap` are
-   installed but never imported. Tailwind is installed, has a config file, and is
-   commented out of `index.css` — the config is also the cause of one of the two lint
-   errors (`module is not defined`, because the project is ESM). The other lint error
-   is an unused `err` in `App.jsx`'s catch block.
-7. **No tests, no error boundaries.** No test runner on either side. Client errors are
-   `alert("Something went wrong.")` and the server's error message is swallowed. Stale
-   feedback from a previous analysis stays on screen while a new one loads.
-8. **Wide-open CORS.** `app.use(cors())` with no origin restriction. Fine for local dev,
-   wrong for anything public.
-9. **No score, no history.** The product concept promises a match rating; the code has
-   none. Results are not saved anywhere.
+1. **Licence.** The repo is licensed under MIT — see `LICENSE`.
+2. **Stale bot PRs.** The repo once had 44 open PRs titled "⚡ Bolt: …" from an
+   automation that opened duplicate after duplicate. If new Bolt duplicates appear,
+   ignore them — they are not real work.
+3. **Small PDFs and `pdf-parse`.** `pdf-parse` 1.1.1 misreads a `Buffer` that Node
+   allocated from its shared pool, so `index.js` passes it a `Uint8Array` copy. Do not
+   "simplify" that back to `req.file.buffer`; the test that uploads several small PDFs
+   in a row will fail.
+4. **Rate limit behind a proxy.** The limiter keys on `req.ip`. Behind a reverse proxy
+   every visitor shares the proxy's address until Express's `trust proxy` setting is
+   configured for that deployment.
+5. **The score is not calibrated.** It is whatever the model returns. Treat it as a
+   rough signal, not a measurement.
+6. **Dead dependencies and dead config.** `react-bootstrap` is installed but never
+   imported. Tailwind is installed, has a config file, and is commented out of
+   `index.css`.
+7. **CORS.** Only origins in `ALLOWED_ORIGINS` (default `http://localhost:5173`) are
+   allowed. A deployed client needs its origin added there, and its `VITE_API_URL`
+   pointed at the server.
+8. **No history.** Results are not saved anywhere.
 
 ## Where to start
 
-If you are picking your first issue, the intended order is roughly:
-
-1. **Server validation (#1, #2)** — small, self-contained, instantly verifiable.
-2. **API URL from env (#9)** — small, unblocks every deployed scenario.
-3. **Health endpoint (#3)** — small, makes the server operable.
-4. Then the bigger ones: structured output (#4), export to PDF (#10), test suites
-   (#7, #14).
-
-Browse the open issues on GitHub for the full list and `CONTRIBUTING.md` for how to work.
+Browse the open issues on GitHub for the current list and `CONTRIBUTING.md` for how to
+work. Every change ships with tests: `npm test` in the package you touched must pass,
+and `npm run lint` in the client.

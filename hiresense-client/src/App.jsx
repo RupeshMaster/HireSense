@@ -6,6 +6,10 @@ import "bootstrap/dist/css/bootstrap.min.css";
 import "bootstrap-icons/font/bootstrap-icons.css";
 import "./App.css";
 
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+).replace(/\/+$/, "");
+
 export default function App() {
   const [jobTitle, setJobTitle] = useState("");
   const [jobDesc, setJobDesc] = useState("");
@@ -37,10 +41,7 @@ export default function App() {
     formData.append("jobDesc", jobDesc);
 
     try {
-      const { data } = await axios.post(
-        "http://localhost:5000/api/analyze",
-        formData
-      );
+      const { data } = await axios.post(`${API_URL}/api/analyze`, formData);
       setFeedback(data.feedback);
     } catch {
       alert("Something went wrong.");

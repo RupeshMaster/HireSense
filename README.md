@@ -38,6 +38,8 @@ npm install
 npm run dev            # http://localhost:5173
 ```
 
+The client calls the server at `http://localhost:5000` by default. To point it somewhere else, copy `hiresense-client/.env.example` to `hiresense-client/.env` and set `VITE_API_URL`.
+
 `npm run build` builds the client for production. The server will not start without `GEMINI_API_KEY` set.
 
 ## Project structure

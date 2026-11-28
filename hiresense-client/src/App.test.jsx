@@ -103,6 +103,45 @@ describe("form", () => {
   });
 });
 
+describe("API base URL", () => {
+  // The URL is read when App.jsx is first evaluated, so each case loads a
+  // fresh copy of the module (and of the Axios mock it imports).
+  const submitWithApiUrl = async (value) => {
+    vi.stubEnv("VITE_API_URL", value);
+    vi.resetModules();
+    const { default: FreshApp } = await import("./App.jsx");
+    const { default: freshAxios } = await import("axios");
+    freshAxios.post.mockResolvedValue({ data: { feedback: "ok" } });
+    const user = userEvent.setup();
+    render(<FreshApp />);
+    await fillForm(user);
+    await user.click(submitButton());
+    return freshAxios.post.mock.calls[0][0];
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test("uses VITE_API_URL when it is set", async () => {
+    const url = await submitWithApiUrl("https://api.example.com");
+
+    expect(url).toBe("https://api.example.com/api/analyze");
+  });
+
+  test("ignores a trailing slash in VITE_API_URL", async () => {
+    const url = await submitWithApiUrl("https://api.example.com/");
+
+    expect(url).toBe("https://api.example.com/api/analyze");
+  });
+
+  test("falls back to localhost:5000 when VITE_API_URL is empty", async () => {
+    const url = await submitWithApiUrl("");
+
+    expect(url).toBe("http://localhost:5000/api/analyze");
+  });
+});
+
 describe("analysis", () => {
   test("disables the button while the analysis is running", async () => {
     const request = deferred();

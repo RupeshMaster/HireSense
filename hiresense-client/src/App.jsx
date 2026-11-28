@@ -10,10 +10,22 @@ const API_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000"
 ).replace(/\/+$/, "");
 
+const MAX_RESUME_MB = 5;
+const MAX_RESUME_BYTES = MAX_RESUME_MB * 1024 * 1024;
+
+const isPdfFile = (file) =>
+  file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+
+const formatFileSize = (bytes) =>
+  bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+    : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
 export default function App() {
   const [jobTitle, setJobTitle] = useState("");
   const [jobDesc, setJobDesc] = useState("");
   const [resume, setResume] = useState(null);
+  const [fileError, setFileError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -26,6 +38,25 @@ export default function App() {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
   }, []);
+
+  const handleFileChange = (e) => {
+    const file = e.target.files[0];
+    let problem = "";
+    if (file && !isPdfFile(file)) {
+      problem = "That file is not a PDF. Please choose a PDF resume.";
+    } else if (file && file.size > MAX_RESUME_BYTES) {
+      problem = `That file is too large (${formatFileSize(file.size)}). The maximum size is ${MAX_RESUME_MB} MB.`;
+    }
+
+    setFileError(problem);
+    if (problem) {
+      setResume(null);
+      // Clears the input so the rejected file's name is not shown as selected.
+      e.target.value = "";
+      return;
+    }
+    setResume(file || null);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -122,12 +153,18 @@ export default function App() {
               type="file"
               className="form-control"
               accept=".pdf"
-              onChange={(e) => setResume(e.target.files[0])}
+              onChange={handleFileChange}
             />
           </div>
+          {fileError && (
+            <div className="small text-danger mt-1" role="alert">
+              <i className="bi bi-exclamation-circle me-1"></i> {fileError}
+            </div>
+          )}
           {resume && (
             <div className="small text-muted mt-1">
-              <i className="bi bi-check-circle text-success me-1"></i> {resume.name}
+              <i className="bi bi-check-circle text-success me-1"></i>{" "}
+              {`${resume.name} (${formatFileSize(resume.size)})`}
             </div>
           )}
         </div>

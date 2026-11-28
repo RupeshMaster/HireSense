@@ -103,13 +103,17 @@ describe("form", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 
-  test("shows the name of the selected resume", async () => {
+  test("shows the name and size of the selected resume", async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.upload(fileInput(), resumeFile());
+    await user.upload(
+      fileInput(),
+      new File([new Uint8Array(300 * 1024)], "resume.pdf", { type: "application/pdf" })
+    );
 
-    expect(screen.getByText("resume.pdf")).toBeInTheDocument();
+    expect(screen.getByText("resume.pdf (300 KB)")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   test("sends the resume, title and description to the analyze endpoint", async () => {
@@ -128,6 +132,91 @@ describe("form", () => {
     expect(body.get("resume")).toBe(file);
     expect(body.get("jobTitle")).toBe("React Developer");
     expect(body.get("jobDesc")).toBe("Build React apps");
+  });
+});
+
+describe("resume file validation", () => {
+  const MB = 1024 * 1024;
+
+  test("rejects a file that is not a PDF", async () => {
+    // applyAccept: false lets the test pick a file the accept filter would hide.
+    const user = userEvent.setup({ applyAccept: false });
+    render(<App />);
+
+    await user.upload(
+      fileInput(),
+      new File(["hello"], "resume.docx", {
+        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      })
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/not a PDF/i);
+    expect(screen.queryByText(/resume\.docx/)).not.toBeInTheDocument();
+    expect(fileInput().value).toBe("");
+  });
+
+  test("rejects a PDF over 5 MB and names the limit", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.upload(
+      fileInput(),
+      new File([new Uint8Array(6 * MB)], "big.pdf", { type: "application/pdf" })
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "That file is too large (6.0 MB). The maximum size is 5 MB."
+    );
+    expect(screen.queryByText(/big\.pdf/)).not.toBeInTheDocument();
+  });
+
+  test("does not submit after a file was rejected", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    render(<App />);
+    await user.type(titleInput(), "React Developer");
+    await user.upload(fileInput(), new File(["hello"], "notes.txt", { type: "text/plain" }));
+
+    await user.click(submitButton());
+
+    expect(axios.post).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("Please upload your resume and enter a job title.")
+    ).toBeInTheDocument();
+  });
+
+  test("accepts a PDF of exactly 5 MB", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.upload(
+      fileInput(),
+      new File([new Uint8Array(5 * MB)], "resume.pdf", { type: "application/pdf" })
+    );
+
+    expect(screen.getByText("resume.pdf (5.0 MB)")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  test("accepts a .pdf file when the browser reports no MIME type", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    render(<App />);
+
+    await user.upload(fileInput(), new File(["%PDF-1.4"], "resume.PDF", { type: "" }));
+
+    expect(screen.getByText(/resume\.PDF/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  test("clears the file error once a valid PDF is chosen", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    render(<App />);
+    await user.upload(fileInput(), new File(["hello"], "notes.txt", { type: "text/plain" }));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    await user.upload(fileInput(), resumeFile());
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(/resume\.pdf/)).toBeInTheDocument();
   });
 });
 

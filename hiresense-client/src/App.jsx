@@ -16,6 +16,7 @@ export default function App() {
   const [resume, setResume] = useState(null);
   const [feedback, setFeedback] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
   const copyTimerRef = useRef(null);
@@ -28,9 +29,13 @@ export default function App() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!resume || !jobTitle)
-      return alert("Please upload resume and enter job title");
+    if (!resume || !jobTitle.trim()) {
+      setError("Please upload your resume and enter a job title.");
+      return;
+    }
     setLoading(true);
+    setError("");
+    setFeedback("");
     setCopied(false);
     setCopyError("");
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
@@ -43,8 +48,10 @@ export default function App() {
     try {
       const { data } = await axios.post(`${API_URL}/api/analyze`, formData);
       setFeedback(data.feedback);
-    } catch {
-      alert("Something went wrong.");
+    } catch (err) {
+      setError(
+        err.response?.data?.error || "Something went wrong. Please try again."
+      );
     } finally {
       setLoading(false);
     }
@@ -139,6 +146,13 @@ export default function App() {
             "Get AI Suggestions"
           )}
         </button>
+
+        {error && (
+          <div className="alert alert-danger mt-3 mb-0" role="alert">
+            <i className="bi bi-exclamation-triangle me-2" />
+            {error}
+          </div>
+        )}
 
         {feedback && (
           <div className="mt-5 p-4 feedback-card react-markdown">

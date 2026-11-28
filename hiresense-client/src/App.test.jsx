@@ -62,17 +62,45 @@ describe("form", () => {
     expect(axios.post).not.toHaveBeenCalled();
   });
 
-  test("does not submit without a resume and tells the user why", async () => {
+  test("does not submit without a resume and says why inline", async () => {
     const user = userEvent.setup();
     render(<App />);
     await fillForm(user, { file: null });
 
     await user.click(submitButton());
 
-    expect(window.alert).toHaveBeenCalledWith(
-      "Please upload resume and enter job title"
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Please upload your resume and enter a job title."
+    );
+    expect(window.alert).not.toHaveBeenCalled();
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  test("does not submit a job title that is only spaces", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await fillForm(user, { title: "   " });
+
+    await user.click(submitButton());
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Please upload your resume and enter a job title."
     );
     expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  test("clears the validation error once the form is submitted correctly", async () => {
+    axios.post.mockResolvedValue({ data: { feedback: "ok" } });
+    const user = userEvent.setup();
+    render(<App />);
+    await fillForm(user, { file: null });
+    await user.click(submitButton());
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    await user.upload(fileInput(), resumeFile());
+    await user.click(submitButton());
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 
   test("shows the name of the selected resume", async () => {
@@ -178,7 +206,25 @@ describe("analysis", () => {
     expect(screen.getByRole("listitem")).toHaveTextContent("Strong React background");
   });
 
-  test("alerts the user and re-enables the button when the request fails", async () => {
+  test("shows the server's error message inline when the request fails", async () => {
+    axios.post.mockRejectedValue({
+      response: { status: 400, data: { error: "Resume file is too large." } },
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await fillForm(user);
+
+    await user.click(submitButton());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Resume file is too large."
+    );
+    expect(window.alert).not.toHaveBeenCalled();
+    expect(submitButton()).toBeEnabled();
+    expect(screen.queryByText(/smart resume feedback/i)).not.toBeInTheDocument();
+  });
+
+  test("shows a generic message when the failure carries no server message", async () => {
     axios.post.mockRejectedValue(new Error("Network Error"));
     const user = userEvent.setup();
     render(<App />);
@@ -186,11 +232,47 @@ describe("analysis", () => {
 
     await user.click(submitButton());
 
-    await waitFor(() =>
-      expect(window.alert).toHaveBeenCalledWith("Something went wrong.")
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Something went wrong. Please try again."
     );
-    expect(submitButton()).toBeEnabled();
-    expect(screen.queryByText(/smart resume feedback/i)).not.toBeInTheDocument();
+    expect(window.alert).not.toHaveBeenCalled();
+  });
+
+  test("hides the previous feedback while a new analysis is running", async () => {
+    axios.post.mockResolvedValueOnce({ data: { feedback: "First result" } });
+    const user = userEvent.setup();
+    render(<App />);
+    await fillForm(user);
+    await user.click(submitButton());
+    expect(await screen.findByText("First result")).toBeInTheDocument();
+
+    const second = deferred();
+    axios.post.mockReturnValueOnce(second.promise);
+    await user.click(submitButton());
+
+    expect(screen.queryByText("First result")).not.toBeInTheDocument();
+
+    second.resolve({ data: { feedback: "Second result" } });
+
+    expect(await screen.findByText("Second result")).toBeInTheDocument();
+  });
+
+  test("clears a previous error when a new analysis starts", async () => {
+    axios.post.mockRejectedValueOnce(new Error("Network Error"));
+    const user = userEvent.setup();
+    render(<App />);
+    await fillForm(user);
+    await user.click(submitButton());
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    const second = deferred();
+    axios.post.mockReturnValueOnce(second.promise);
+    await user.click(submitButton());
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    second.resolve({ data: { feedback: "ok" } });
+    expect(await screen.findByText("ok")).toBeInTheDocument();
   });
 });
 

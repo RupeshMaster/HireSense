@@ -38,7 +38,7 @@ describe("POST /api/analyze upload validation", () => {
     const res = await analyze(buildPdf("Jane Doe - React developer"));
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ feedback: "## Mock feedback" });
+    expect(res.body.feedback).toBe("## Mock feedback");
     expect(mockGenerateContent).toHaveBeenCalledTimes(1);
     const prompt = mockGenerateContent.mock.calls[0][0].contents[0].parts[0].text;
     expect(prompt).toContain("Jane Doe - React developer");
@@ -213,5 +213,135 @@ describe("POST /api/analyze job field validation", () => {
     expect(res.status).toBe(200);
     const prompt = mockGenerateContent.mock.lastCall[0].contents[0].parts[0].text;
     expect(prompt).toContain("Job Description: N/A");
+  });
+});
+
+describe("POST /api/analyze structured output", () => {
+  const analysis = {
+    score: 82,
+    summary: ["Strong React background", "Five years of experience", "No testing tools listed"],
+    feedback: ["Projects are described clearly", "Skills section is too long"],
+    suggestions: ["Add Jest and React Testing Library", "Quantify the impact of each project"],
+  };
+  const emptySections = { summary: [], feedback: [], suggestions: [] };
+
+  test("returns the score, the sections and Markdown for a well-formed reply", async () => {
+    mockGenerateContent.mockResolvedValue({ text: JSON.stringify(analysis) });
+
+    const res = await analyze(buildPdf("Jane Doe - React developer"));
+
+    expect(res.status).toBe(200);
+    expect(res.body.score).toBe(82);
+    expect(res.body.sections).toEqual({
+      summary: analysis.summary,
+      feedback: analysis.feedback,
+      suggestions: analysis.suggestions,
+    });
+    expect(res.body.feedback).toBe(
+      [
+        "## Executive Summary",
+        "",
+        "- Strong React background",
+        "- Five years of experience",
+        "- No testing tools listed",
+        "",
+        "## Detailed Feedback",
+        "",
+        "- Projects are described clearly",
+        "- Skills section is too long",
+        "",
+        "## Suggestions",
+        "",
+        "- Add Jest and React Testing Library",
+        "- Quantify the impact of each project",
+      ].join("\n")
+    );
+  });
+
+  test("accepts a reply wrapped in a Markdown code fence", async () => {
+    mockGenerateContent.mockResolvedValue({
+      text: `Here is the analysis:\n\`\`\`json\n${JSON.stringify(analysis, null, 2)}\n\`\`\``,
+    });
+
+    const res = await analyze(buildPdf("Jane Doe - React developer"));
+
+    expect(res.status).toBe(200);
+    expect(res.body.score).toBe(82);
+    expect(res.body.sections.summary).toEqual(analysis.summary);
+  });
+
+  test("falls back to the model's prose when the reply is not JSON", async () => {
+    const prose = "## Summary\n\n- Good match overall\n- Add more detail";
+    mockGenerateContent.mockResolvedValue({ text: prose });
+
+    const res = await analyze(buildPdf("Jane Doe - React developer"));
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ feedback: prose, score: null, sections: emptySections });
+  });
+
+  test("falls back when the JSON is cut off", async () => {
+    const truncated = JSON.stringify(analysis).slice(0, 60);
+    mockGenerateContent.mockResolvedValue({ text: truncated });
+
+    const res = await analyze(buildPdf("Jane Doe - React developer"));
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ feedback: truncated, score: null, sections: emptySections });
+  });
+
+  test.each([
+    ["above 100", 140],
+    ["negative", -5],
+    ["a string", "82"],
+    ["missing", undefined],
+  ])("drops the score and the sections when the score is %s", async (label, score) => {
+    mockGenerateContent.mockResolvedValue({
+      text: JSON.stringify({ ...analysis, score }),
+    });
+
+    const res = await analyze(buildPdf("Jane Doe - React developer"));
+
+    expect(res.status).toBe(200);
+    expect(res.body.score).toBeNull();
+    expect(res.body.sections).toEqual(emptySections);
+    expect(res.body.feedback).toContain("- Strong React background");
+    expect(res.body.feedback).not.toContain("{");
+  });
+
+  test("drops the score when a section is empty and renders the remaining ones", async () => {
+    mockGenerateContent.mockResolvedValue({
+      text: JSON.stringify({ ...analysis, suggestions: [] }),
+    });
+
+    const res = await analyze(buildPdf("Jane Doe - React developer"));
+
+    expect(res.status).toBe(200);
+    expect(res.body.score).toBeNull();
+    expect(res.body.sections).toEqual(emptySections);
+    expect(res.body.feedback).toContain("## Detailed Feedback");
+    expect(res.body.feedback).not.toContain("## Suggestions");
+  });
+
+  test("returns the raw reply when the JSON has nothing usable", async () => {
+    const reply = JSON.stringify({ error: "cannot analyse" });
+    mockGenerateContent.mockResolvedValue({ text: reply });
+
+    const res = await analyze(buildPdf("Jane Doe - React developer"));
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ feedback: reply, score: null, sections: emptySections });
+  });
+
+  test("asks for JSON and keeps the original instructions in the prompt", async () => {
+    await analyze(buildPdf("Jane Doe - React developer"));
+
+    const prompt = mockGenerateContent.mock.lastCall[0].contents[0].parts[0].text;
+    expect(prompt).toContain("A 3-bullet executive summary of the resume match");
+    expect(prompt).toContain("A detailed, bullet-pointed resume feedback");
+    expect(prompt).toContain("Suggestions to better match this:");
+    expect(prompt).toContain("single JSON object");
+    expect(prompt).toContain('"score"');
+    expect(prompt).not.toContain("Return results in Markdown format.");
   });
 });

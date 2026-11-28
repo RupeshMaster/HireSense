@@ -64,7 +64,7 @@ describe("POST /api/analyze timeout", () => {
     const res = await analyze();
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ feedback: "## Mock feedback" });
+    expect(res.body.feedback).toBe("## Mock feedback");
     const { abortSignal } = mockGenerateContent.mock.calls[0][0].config;
     expect(abortSignal.aborted).toBe(false);
   });

@@ -6,6 +6,7 @@ const fs = require("fs");
 const pdfParse = require("pdf-parse");
 const { GoogleGenAI } = require("@google/genai");
 const config = require("./config");
+const { parseAnalysis } = require("./analysis");
 
 const app = express();
 app.use(cors({ origin: config.allowedOrigins }));
@@ -145,7 +146,16 @@ Job Description: ${jobDesc || "N/A"}
 Resume Content:
 ${resumeText}
 
-Return results in Markdown format.
+Also rate how well the resume matches the job with a score from 0 to 100.
+
+Return the result as a single JSON object and nothing else (no Markdown code fences, no text before or after it), in exactly this shape:
+{
+  "score": <number from 0 to 100>,
+  "summary": [<exactly 3 strings, one per executive summary bullet>],
+  "feedback": [<strings, one per detailed feedback bullet>],
+  "suggestions": [<strings, one per suggestion>]
+}
+Each array item is the text of one bullet, without a leading "-" or "*".
 `;
 
 
@@ -162,9 +172,7 @@ Return results in Markdown format.
       config.analyzeTimeoutMs
     );
 
-    const feedback = response.text;
-
-    res.json({ feedback });
+    res.json(parseAnalysis(response.text));
   } catch (error) {
     if (error instanceof AnalysisTimeoutError) {
       console.error("🔥 Gemini Error: analysis timed out");

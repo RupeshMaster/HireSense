@@ -1,12 +1,35 @@
-# React + Vite
+# HireSense client
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The React frontend for HireSense: one form that uploads a resume PDF with a job title and an optional job description, and shows the AI feedback the server returns.
 
-Currently, two official plugins are available:
+See the [root README](../README.md) for what the project does and [ARCHITECTURE.md](../ARCHITECTURE.md) for how the pieces fit together.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Run it
 
-## Expanding the ESLint configuration
+You need Node 18+ and the server running (see `../hiresense-server`).
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+```bash
+npm install
+npm run dev        # http://localhost:5173
+```
+
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Start the Vite dev server on port 5173 |
+| `npm run build` | Build for production into `dist/` |
+| `npm run preview` | Serve the production build locally |
+| `npm run lint` | Run ESLint; it must pass with zero errors |
+| `npm test` | Run the Vitest + React Testing Library suite (no server or API key needed) |
+
+## Configuration
+
+The client calls the server at `http://localhost:5000` by default. To use another server, copy `.env.example` to `.env` and set `VITE_API_URL`.
+
+## Where things are
+
+- `src/App.jsx`: the whole UI (form, validation, feedback, score, theme toggle)
+- `src/App.css`: custom styles on top of Bootstrap 5
+- `src/App.test.jsx`: the tests, with Axios and `html2pdf.js` mocked
+- `src/main.jsx`: the React entry point

@@ -1,11 +1,18 @@
 .gradient-bg {
   background: linear-gradient(135deg, #e0f7fa 0%, #f0f4ff 100%);
 }
+/* index.css makes <body> a flex container, which shrinks #root to its
+   content; without this the page background only covers the form. */
+#root {
+  width: 100%;
+}
+
 .main{
   display: flex;
   justify-content: center;
   /* margin-right:1000px; */
   width : 100%; 
+  min-height: 100vh;
 }
 
 .glass-card {
@@ -49,6 +56,12 @@
   100% { opacity: 1; }
 }
 
+.score-card {
+  background: #ffffff;
+  border-radius: 1rem;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
+}
+
 .feedback-card {
   background: linear-gradient(to bottom, #eafef2, #ffffff);
   border-left: 4px solid #198754;
@@ -56,6 +69,11 @@
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
   overflow-y: auto;
   transition: all 0.3s ease-in-out;
+}
+
+/* html2canvas draws box shadows as solid bands, so the PDF copy has none. */
+.feedback-card.pdf-export {
+  box-shadow: none;
 }
 
 .limited-height {
@@ -80,4 +98,49 @@
 .react-markdown p {
   margin-bottom: 0.5rem;
   line-height: 1.6;
+}
+
+/* Dark theme. Bootstrap restyles its own components from data-bs-theme; these
+   rules cover the custom surfaces above, which hardcode light colours. */
+[data-bs-theme="light"] {
+  color-scheme: light;
+}
+
+[data-bs-theme="dark"] .gradient-bg {
+  background: linear-gradient(135deg, #0f2027 0%, #1a1f3a 100%);
+}
+
+[data-bs-theme="dark"] .glass-card {
+  background: rgba(33, 37, 41, 0.92);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.4);
+}
+
+[data-bs-theme="dark"] .score-card {
+  background: #2b3035;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+}
+
+/* The PDF copy (.pdf-export) always uses the light look. */
+[data-bs-theme="dark"] .feedback-card:not(.pdf-export) {
+  background: linear-gradient(to bottom, #1c3329, #2b3035);
+  border-left-color: #75b798;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+}
+
+[data-bs-theme="dark"] .feedback-card:not(.pdf-export) .text-success,
+[data-bs-theme="dark"] .feedback-card:not(.pdf-export) h1,
+[data-bs-theme="dark"] .feedback-card:not(.pdf-export) h2 {
+  color: #75b798 !important;
+}
+
+[data-bs-theme="dark"] .feedback-card .btn-outline-success {
+  --bs-btn-color: #75b798;
+  --bs-btn-border-color: #75b798;
+}
+
+/* Text colour is inherited as a computed value, so the copy has to read the
+   light theme's variable itself. */
+.feedback-card.pdf-export {
+  color: var(--bs-body-color);
 }

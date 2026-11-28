@@ -503,3 +503,67 @@ describe("download feedback as PDF", () => {
     expect(downloadButton.closest("[data-html2canvas-ignore]")).not.toBeNull();
   });
 });
+
+describe("match score", () => {
+  const analyzeWith = async (data) => {
+    axios.post.mockResolvedValueOnce({ data });
+    const user = userEvent.setup();
+    render(<App />);
+    await fillForm(user);
+    await user.click(submitButton());
+    await screen.findByText(/smart resume feedback/i);
+    return user;
+  };
+
+  test.each([
+    [100, "Strong match"],
+    [80, "Strong match"],
+    [79, "Good match"],
+    [50, "Good match"],
+    [49, "Needs work"],
+    [0, "Needs work"],
+  ])("shows a score of %i as a gauge labelled %s", async (score, label) => {
+    await analyzeWith({ feedback: "## Feedback", score });
+
+    const gauge = screen.getByRole("progressbar", { name: "Match score" });
+    expect(gauge).toHaveAttribute("aria-valuenow", String(score));
+    expect(gauge.firstChild).toHaveStyle({ width: `${score}%` });
+    expect(screen.getByText(String(score))).toBeInTheDocument();
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  test("rounds a fractional score", async () => {
+    await analyzeWith({ feedback: "## Feedback", score: 72.6 });
+
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "73");
+    expect(screen.getByText("Good match")).toBeInTheDocument();
+  });
+
+  test.each([
+    ["null", { feedback: "Plain prose feedback", score: null }],
+    ["missing", { feedback: "Plain prose feedback" }],
+    ["not a number", { feedback: "Plain prose feedback", score: "82" }],
+  ])("shows no gauge when the score is %s", async (label, data) => {
+    await analyzeWith(data);
+
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.queryByText("Match score")).not.toBeInTheDocument();
+    expect(screen.getByText("Plain prose feedback")).toBeInTheDocument();
+  });
+
+  test("removes the previous score when a new analysis starts", async () => {
+    const user = await analyzeWith({ feedback: "First", score: 90 });
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+
+    const second = deferred();
+    axios.post.mockReturnValueOnce(second.promise);
+    await user.click(submitButton());
+
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+
+    second.resolve({ data: { feedback: "Second", score: null } });
+
+    expect(await screen.findByText("Second")).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+});

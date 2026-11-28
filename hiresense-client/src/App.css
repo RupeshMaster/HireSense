@@ -49,6 +49,12 @@
   100% { opacity: 1; }
 }
 
+.score-card {
+  background: #ffffff;
+  border-radius: 1rem;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
+}
+
 .feedback-card {
   background: linear-gradient(to bottom, #eafef2, #ffffff);
   border-left: 4px solid #198754;

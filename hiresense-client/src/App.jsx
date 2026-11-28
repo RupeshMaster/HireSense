@@ -29,12 +29,19 @@ const pdfFileName = (jobTitle) => {
   return slug ? `hiresense-feedback-${slug}.pdf` : "hiresense-feedback.pdf";
 };
 
+const scoreBand = (score) => {
+  if (score >= 80) return { label: "Strong match", color: "success" };
+  if (score >= 50) return { label: "Good match", color: "warning" };
+  return { label: "Needs work", color: "danger" };
+};
+
 export default function App() {
   const [jobTitle, setJobTitle] = useState("");
   const [jobDesc, setJobDesc] = useState("");
   const [resume, setResume] = useState(null);
   const [fileError, setFileError] = useState("");
   const [feedback, setFeedback] = useState("");
+  const [score, setScore] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -79,6 +86,7 @@ export default function App() {
     setLoading(true);
     setError("");
     setFeedback("");
+    setScore(null);
     setCopied(false);
     setCopyError("");
     setDownloadError("");
@@ -92,6 +100,12 @@ export default function App() {
     try {
       const { data } = await axios.post(`${API_URL}/api/analyze`, formData);
       setFeedback(data.feedback);
+      // The server sends null when the model's reply carried no usable score.
+      setScore(
+        Number.isFinite(data.score)
+          ? Math.round(Math.min(100, Math.max(0, data.score)))
+          : null
+      );
       setFeedbackJobTitle(jobTitle);
     } catch (err) {
       setError(
@@ -226,9 +240,39 @@ export default function App() {
           </div>
         )}
 
+        {feedback && score !== null && (
+          <div className="mt-5 p-4 score-card">
+            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <div>
+                <div className="small text-muted fw-semibold">Match score</div>
+                <span className="display-4 fw-bold">{score}</span>
+                <span className="fs-5 text-muted"> / 100</span>
+              </div>
+              <span className={`badge fs-6 text-bg-${scoreBand(score).color}`}>
+                {scoreBand(score).label}
+              </span>
+            </div>
+            <div
+              className="progress mt-3"
+              role="progressbar"
+              aria-label="Match score"
+              aria-valuenow={score}
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <div
+                className={`progress-bar bg-${scoreBand(score).color}`}
+                style={{ width: `${score}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         {feedback && (
           <div
-            className="mt-5 p-4 feedback-card react-markdown"
+            className={`${
+              score !== null ? "mt-3" : "mt-5"
+            } p-4 feedback-card react-markdown`}
             ref={feedbackCardRef}
           >
             <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">

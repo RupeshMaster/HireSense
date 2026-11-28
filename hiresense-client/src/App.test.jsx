@@ -567,3 +567,132 @@ describe("match score", () => {
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 });
+
+describe("dark mode", () => {
+  const setOsPreference = (prefersDark) => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query) => ({
+        matches: prefersDark && query === "(prefers-color-scheme: dark)",
+        media: query,
+      }))
+    );
+  };
+  const appliedTheme = () => document.documentElement.getAttribute("data-bs-theme");
+
+  afterEach(() => {
+    window.localStorage.clear();
+    document.documentElement.removeAttribute("data-bs-theme");
+    vi.unstubAllGlobals();
+  });
+
+  test("starts light when nothing is stored and the OS prefers light", () => {
+    setOsPreference(false);
+
+    render(<App />);
+
+    expect(appliedTheme()).toBe("light");
+    expect(screen.getByRole("button", { name: "Switch to dark mode" })).toBeInTheDocument();
+  });
+
+  test("follows the OS preference on a first visit", () => {
+    setOsPreference(true);
+
+    render(<App />);
+
+    expect(appliedTheme()).toBe("dark");
+    expect(screen.getByRole("button", { name: "Switch to light mode" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("hiresense-theme")).toBeNull();
+  });
+
+  test("starts light when the browser has no matchMedia", () => {
+    vi.stubGlobal("matchMedia", undefined);
+
+    render(<App />);
+
+    expect(appliedTheme()).toBe("light");
+  });
+
+  test("prefers the stored choice over the OS preference", () => {
+    setOsPreference(true);
+    window.localStorage.setItem("hiresense-theme", "light");
+
+    render(<App />);
+
+    expect(appliedTheme()).toBe("light");
+  });
+
+  test("ignores a stored value that is not a theme", () => {
+    setOsPreference(true);
+    window.localStorage.setItem("hiresense-theme", "purple");
+
+    render(<App />);
+
+    expect(appliedTheme()).toBe("dark");
+  });
+
+  test("switches the theme immediately and remembers the choice", async () => {
+    setOsPreference(false);
+    const user = userEvent.setup();
+    const { unmount } = render(<App />);
+
+    await user.click(screen.getByRole("button", { name: "Switch to dark mode" }));
+
+    expect(appliedTheme()).toBe("dark");
+    expect(window.localStorage.getItem("hiresense-theme")).toBe("dark");
+
+    // A reload: the app mounts again and reads the stored choice.
+    unmount();
+    document.documentElement.removeAttribute("data-bs-theme");
+    render(<App />);
+
+    expect(appliedTheme()).toBe("dark");
+
+    await user.click(screen.getByRole("button", { name: "Switch to light mode" }));
+
+    expect(appliedTheme()).toBe("light");
+    expect(window.localStorage.getItem("hiresense-theme")).toBe("light");
+  });
+
+  test("still switches when storage is unavailable", async () => {
+    setOsPreference(false);
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: "Switch to dark mode" }));
+
+    expect(appliedTheme()).toBe("dark");
+  });
+
+  test("exports the PDF in the light theme while the app is dark", async () => {
+    setOsPreference(true);
+    axios.post.mockResolvedValue({ data: { feedback: "## Feedback\n\n- Point" } });
+    const user = userEvent.setup();
+    render(<App />);
+    await fillForm(user);
+    await user.click(submitButton());
+
+    await user.click(await screen.findByRole("button", { name: /download pdf/i }));
+
+    await waitFor(() => expect(pdfWorker.from).toHaveBeenCalled());
+    expect(pdfWorker.from.mock.calls[0][0]).toHaveAttribute("data-bs-theme", "light");
+    expect(appliedTheme()).toBe("dark");
+  });
+
+  test("does not submit the form", async () => {
+    setOsPreference(false);
+    const user = userEvent.setup();
+    render(<App />);
+    await fillForm(user);
+
+    await user.click(screen.getByRole("button", { name: "Switch to dark mode" }));
+
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+});

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import axios from "axios";
 
@@ -35,7 +35,37 @@ const scoreBand = (score) => {
   return { label: "Needs work", color: "danger" };
 };
 
+const THEME_STORAGE_KEY = "hiresense-theme";
+
+// Storage can be unavailable (private browsing, blocked cookies); the theme
+// then still works for the current visit.
+const readStoredTheme = () => {
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return stored === "light" || stored === "dark" ? stored : null;
+  } catch {
+    return null;
+  }
+};
+
+const storeTheme = (theme) => {
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Nothing to do: the choice just will not survive a reload.
+  }
+};
+
+const initialTheme = () => {
+  const stored = readStoredTheme();
+  if (stored) return stored;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+};
+
 export default function App() {
+  const [theme, setTheme] = useState(initialTheme);
   const [jobTitle, setJobTitle] = useState("");
   const [jobDesc, setJobDesc] = useState("");
   const [resume, setResume] = useState(null);
@@ -57,6 +87,18 @@ export default function App() {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
   }, []);
+
+  // Bootstrap switches its colours on this attribute. A layout effect applies
+  // it before the first paint, so the page does not flash the other theme.
+  useLayoutEffect(() => {
+    document.documentElement.setAttribute("data-bs-theme", theme);
+  }, [theme]);
+
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    storeTheme(next);
+  };
 
   const handleFileChange = (e) => {
     const file = e.target.files[0];
@@ -143,6 +185,8 @@ export default function App() {
       // The PDF is made from a copy, so print-only styles never show on screen.
       const printable = feedbackCardRef.current.cloneNode(true);
       printable.classList.add("pdf-export");
+      // A document should print on white, whichever theme is on screen.
+      printable.setAttribute("data-bs-theme", "light");
       await html2pdf()
         .set({ margin: 10, filename: pdfFileName(feedbackJobTitle) })
         .from(printable)
@@ -161,9 +205,22 @@ export default function App() {
         className="glass-card fade-in w-100"
         style={{ maxWidth: "640px" }}
       >
-        <div className="text-center mb-4">
+        <div className="text-center mb-4 position-relative">
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-secondary position-absolute top-0 end-0"
+            onClick={toggleTheme}
+            aria-label={
+              theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+            }
+            title={
+              theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+            }
+          >
+            <i className={`bi ${theme === "dark" ? "bi-sun" : "bi-moon-stars"}`} />
+          </button>
           <i className="bi bi-stars text-primary display-4 shimmer" />
-          <h1 className="text-dark fw-bold mt-2">HireSense</h1>
+          <h1 className="text-body-emphasis fw-bold mt-2">HireSense</h1>
           <p className="text-muted lead mb-0">
             🎯 Upload your resume and get AI-powered feedback tailored to your role.
           </p>
@@ -195,7 +252,7 @@ export default function App() {
         <div className="mb-4">
           <label className="form-label fw-semibold">Resume File (PDF only)</label>
           <div className="input-group input-group-lg">
-            <span className="input-group-text bg-light">
+            <span className="input-group-text bg-body-tertiary">
               <i className="bi bi-paperclip"></i>
             </span>
             <input

@@ -92,3 +92,48 @@
   margin-bottom: 0.5rem;
   line-height: 1.6;
 }
+
+/* Dark theme. Bootstrap restyles its own components from data-bs-theme; these
+   rules cover the custom surfaces above, which hardcode light colours. */
+[data-bs-theme="light"] {
+  color-scheme: light;
+}
+
+[data-bs-theme="dark"] .gradient-bg {
+  background: linear-gradient(135deg, #0f2027 0%, #1a1f3a 100%);
+}
+
+[data-bs-theme="dark"] .glass-card {
+  background: rgba(33, 37, 41, 0.92);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.4);
+}
+
+[data-bs-theme="dark"] .score-card {
+  background: #2b3035;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+}
+
+/* The PDF copy (.pdf-export) always uses the light look. */
+[data-bs-theme="dark"] .feedback-card:not(.pdf-export) {
+  background: linear-gradient(to bottom, #1c3329, #2b3035);
+  border-left-color: #75b798;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+}
+
+[data-bs-theme="dark"] .feedback-card:not(.pdf-export) .text-success,
+[data-bs-theme="dark"] .feedback-card:not(.pdf-export) h1,
+[data-bs-theme="dark"] .feedback-card:not(.pdf-export) h2 {
+  color: #75b798 !important;
+}
+
+[data-bs-theme="dark"] .feedback-card .btn-outline-success {
+  --bs-btn-color: #75b798;
+  --bs-btn-border-color: #75b798;
+}
+
+/* Text colour is inherited as a computed value, so the copy has to read the
+   light theme's variable itself. */
+.feedback-card.pdf-export {
+  color: var(--bs-body-color);
+}

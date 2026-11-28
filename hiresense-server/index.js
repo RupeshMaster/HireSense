@@ -133,6 +133,10 @@ Return results in Markdown format.
   }
 });
 
+app.get("/api/health", (req, res) => {
+  res.json({ status: "ok" });
+});
+
 app.get("/api/test", async (req, res) => {
   try {
     const response = await ai.models.generateContent({
@@ -148,6 +152,13 @@ app.get("/api/test", async (req, res) => {
 });
 
 if (require.main === module) {
+  if (!config.hasGeminiApiKey) {
+    console.error(
+      "❌ GEMINI_API_KEY is missing or empty. Set it in hiresense-server/.env (see .env.example) and start the server again."
+    );
+    process.exit(1);
+  }
+
   app.listen(config.port, () => {
     console.log(`✅ Server running on http://localhost:${config.port}`);
   });

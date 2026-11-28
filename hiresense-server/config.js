@@ -11,6 +11,7 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || "http://localhost:5173")
   .filter(Boolean);
 
 module.exports = {
+  hasGeminiApiKey: Boolean((process.env.GEMINI_API_KEY || "").trim()),
   port: parsePositiveInteger(process.env.PORT, 5000),
   geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-flash",
   maxUploadMb: parsePositiveInteger(process.env.MAX_UPLOAD_MB, 5),

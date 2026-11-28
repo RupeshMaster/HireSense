@@ -84,6 +84,15 @@ describe("POST /api/analyze upload validation", () => {
     expect(mockGenerateContent).not.toHaveBeenCalled();
   });
 
+  test("rejects a PDF that contains no text with 400", async () => {
+    const res = await analyze(buildPdf(""));
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/no readable text/i);
+    expect(res.body.error).toMatch(/scanned/i);
+    expect(mockGenerateContent).not.toHaveBeenCalled();
+  });
+
   test("rejects a 6 MB PDF with 400 and names the limit", async () => {
     const oversized = Buffer.concat([
       buildPdf("Jane Doe - React developer"),

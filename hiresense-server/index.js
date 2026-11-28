@@ -134,6 +134,14 @@ app.post("/api/analyze", analyzeLimiter, uploadResume, async (req, res) => {
     }
     const resumeText = parsed.text;
 
+    // Scanned and image-only PDFs parse fine but contain no text to analyse.
+    if (!resumeText.trim()) {
+      return res.status(400).json({
+        error:
+          "No readable text was found in the PDF. It may be a scanned or image-only document. Please upload a text-based PDF.",
+      });
+    }
+
     const prompt = `
 You're an expert tech recruiter. Give the following:
 

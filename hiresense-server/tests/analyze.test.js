@@ -55,6 +55,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  app.clearAnalyzeCache();
   mockGenerateContent.mockReset();
   mockGenerateContent.mockResolvedValue({ text: "## Mock feedback" });
 });
@@ -83,6 +84,19 @@ describe("POST /api/analyze upload validation", () => {
       const prompt = mockGenerateContent.mock.lastCall[0].contents[0].parts[0].text;
       expect(prompt).toContain(`${name} - React developer`);
     }
+  });
+
+  test("returns cached feedback for an identical repeat upload without calling the model again", async () => {
+    const pdf = buildPdf("Jane Doe - React developer");
+
+    const first = await analyze(pdf);
+    expect(first.status).toBe(200);
+    expect(mockGenerateContent).toHaveBeenCalledTimes(1);
+
+    const second = await analyze(pdf);
+    expect(second.status).toBe(200);
+    expect(second.body.feedback).toBe("## Mock feedback");
+    expect(mockGenerateContent).toHaveBeenCalledTimes(1);
   });
 
   test("rejects a non-PDF file renamed to .pdf with 400", async () => {

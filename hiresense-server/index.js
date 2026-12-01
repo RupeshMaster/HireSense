@@ -4,6 +4,7 @@ const multer = require("multer");
 const fs = require("fs");
 const pdfParse = require("pdf-parse");
 const { GoogleGenAI } = require("@google/genai");
+const crypto = require("crypto");
 const config = require("./config");
 
 const app = express();
@@ -16,7 +17,39 @@ const upload = multer({
   limits: { fileSize: config.maxUploadMb * 1024 * 1024 },
 });
 
-app.post("/api/analyze", upload.single("resume"), async (req, res) => {
+const PDF_MAGIC = Buffer.from("%PDF-");
+const NOT_A_PDF_MESSAGE =
+  "The uploaded file is not a readable PDF. Please upload your resume as a PDF.";
+
+const isPdf = (buffer) =>
+  buffer.subarray(0, PDF_MAGIC.length).equals(PDF_MAGIC);
+
+// Multer reports upload problems through its callback; without this wrapper
+// they reach Express's default handler and become a 500 with a stack trace.
+const uploadResume = (req, res, next) => {
+  upload.single("resume")(req, res, (err) => {
+    if (!err) return next();
+    if (!(err instanceof multer.MulterError)) return next(err);
+    if (err.code === "LIMIT_FILE_SIZE") {
+      return res.status(400).json({
+        error: `Resume file is too large. The maximum size is ${config.maxUploadMb} MB.`,
+      });
+    }
+    return res.status(400).json({
+      error: 'Invalid upload. Send a single PDF in the "resume" field.',
+    });
+  });
+};
+
+// ⚡ Bolt: LRU Cache to store recent AI responses and avoid redundant Gemini calls
+const cache = new Map();
+const MAX_CACHE_SIZE = 100;
+
+// Test hook: the cache is process-wide, so the suite clears it between tests
+// and identical uploads in different test cases do not leak into each other.
+app.clearAnalyzeCache = () => cache.clear();
+
+app.post("/api/analyze", uploadResume, async (req, res) => {
   try {
     const { jobTitle, jobDesc } = req.body;
 
@@ -24,10 +57,43 @@ app.post("/api/analyze", upload.single("resume"), async (req, res) => {
       return res.status(400).json({ error: "Resume file missing or not uploaded." });
     }
 
+    // ⚡ Bolt: Generate a hash of the inputs to use as a cache key
+    const hash = crypto.createHash("sha256");
+    hash.update(req.file.buffer);
+    hash.update(jobTitle || "");
+    hash.update(jobDesc || "");
+    const cacheKey = hash.digest("hex");
+
+    // ⚡ Bolt: Check cache before processing
+    if (cache.has(cacheKey)) {
+      console.log("⚡ Bolt: Cache hit! Returning cached feedback.");
+      const cachedFeedback = cache.get(cacheKey);
+
+      // Update LRU by deleting and re-inserting
+      cache.delete(cacheKey);
+      cache.set(cacheKey, cachedFeedback);
+
+      return res.json({ feedback: cachedFeedback });
+    }
+
     console.log("Uploaded resume:", req.file.originalname);
 
+    // The extension and mimetype are client-supplied, so only the content is trusted.
+    if (!isPdf(req.file.buffer)) {
+      return res.status(400).json({ error: NOT_A_PDF_MESSAGE });
+    }
+
     // ⚡ Bolt: Use memory buffer instead of disk I/O to avoid latency from writing/reading files
-    const parsed = await pdfParse(req.file.buffer);
+    // pdf-parse reads a Buffer through its underlying ArrayBuffer and ignores
+    // the byte offset, so a small upload that Node placed in its shared buffer
+    // pool is misread. A plain Uint8Array copy has its own ArrayBuffer.
+    let parsed;
+    try {
+      parsed = await pdfParse(new Uint8Array(req.file.buffer));
+    } catch (parseError) {
+      console.error("PDF parse error:", parseError.message);
+      return res.status(400).json({ error: NOT_A_PDF_MESSAGE });
+    }
     const resumeText = parsed.text;
 
     const prompt = `
@@ -58,6 +124,13 @@ Return results in Markdown format.
 
     const feedback = response.text;
 
+    // ⚡ Bolt: Store the result in cache, maintaining max size
+    if (cache.size >= MAX_CACHE_SIZE) {
+      const firstKey = cache.keys().next().value;
+      cache.delete(firstKey);
+    }
+    cache.set(cacheKey, feedback);
+
     res.json({ feedback });
   } catch (error) {
     console.error("🔥 Gemini Error:", error.message);
@@ -79,6 +152,10 @@ app.get("/api/test", async (req, res) => {
   }
 });
 
-app.listen(config.port, () => {
-  console.log(`✅ Server running on http://localhost:${config.port}`);
-});
+if (require.main === module) {
+  app.listen(config.port, () => {
+    console.log(`✅ Server running on http://localhost:${config.port}`);
+  });
+}
+
+module.exports = app;

@@ -25,10 +25,9 @@ HireSense/
 │   │   ├── App.jsx       The entire UI — one 124-line component
 │   │   ├── main.jsx      React entry (StrictMode)
 │   │   ├── App.css       Custom styles (glass card, gradient, animations)
-│   │   └── index.css     Vite boilerplate CSS (Tailwind directives COMMENTED OUT)
+│   │   └── index.css     Global styles
 │   ├── index.html
 │   ├── vite.config.js    Dev server on :5173
-│   ├── tailwind.config.js  DEAD — Tailwind is not wired up (see Gotchas)
 │   └── package.json      No test script, no test runner
 └── hiresense-server/     Node + Express 5 backend (port 5000)
     ├── index.js          The entire backend — one 83-line file, 2 endpoints
@@ -44,13 +43,13 @@ The repo has a root README and an MIT LICENSE file. The client README is the unt
 | Layer | Tech | Notes |
 |---|---|---|
 | Frontend | React 19, Vite 7, Axios | Single-page, no routing, no state library |
-| Styling | Bootstrap 5 + react-bootstrap (installed, unused) + custom CSS | Tailwind 4 installed but **not active** |
+| Styling | Bootstrap 5 + custom CSS | Bootstrap Icons supplies the icons; no separate PostCSS config |
 | Markdown | react-markdown 10 | Renders the AI's Markdown reply |
 | PDF export | html2pdf.js 0.10 | Installed but **never imported** — a feature waiting to happen |
 | Backend | Node 24, Express 5, Multer, pdf-parse | Single file, no router/modules |
 | AI | Google Gemini 2.5 Flash via `@google/genai` | Key from `GEMINI_API_KEY` in server `.env` |
 | Tests | None anywhere | No runner, no test files, server `npm test` fails by design |
-| Lint | ESLint 9 (client only) | Currently **2 errors** (see Gotchas) |
+| Lint | ESLint 9 (client only) | `npm run lint` passes with zero errors |
 
 ## How it works end-to-end
 
@@ -107,7 +106,7 @@ cd hiresense-client
 npm install            # or `npm ci` — a lockfile exists
 npm run dev            # http://localhost:5173
 npm run build          # production build (verified: builds in ~3s)
-npm run lint           # currently 2 errors — see Gotchas
+npm run lint           # ESLint (zero errors required)
 ```
 
 Full end-to-end analysis needs a real `GEMINI_API_KEY`. Without it the server still
@@ -129,11 +128,9 @@ not, because no key was available.
 5. **Partial validation.** The server checks the upload (size limit, PDF magic bytes,
    field name) and answers `400` with a clear message, but there is still no
    `jobTitle` / `jobDesc` check.
-6. **Dead dependencies and dead config.** `html2pdf.js` and `react-bootstrap` are
-   installed but never imported. Tailwind is installed, has a config file, and is
-   commented out of `index.css` — the config is also the cause of one of the two lint
-   errors (`module is not defined`, because the project is ESM). The other lint error
-   is an unused `err` in `App.jsx`'s catch block.
+6. **Unused dependency.** `html2pdf.js` is installed but never imported. Styling uses
+   Bootstrap 5 + custom CSS. Vite supplies PostCSS as a transitive dependency; the
+   client does not configure it directly.
 7. **No tests, no error boundaries.** No test runner on either side. Client errors are
    `alert("Something went wrong.")` and the server's error message is swallowed. Stale
    feedback from a previous analysis stays on screen while a new one loads.
